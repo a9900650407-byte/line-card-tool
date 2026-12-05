@@ -295,5 +295,234 @@ initialize();
   });
 </script>
 
+<div class="panel">
+  <h2>卡片資料庫管理測試</h2>
+
+  <input id="testCardName"
+    type="text"
+    maxlength="100"
+    value="測試行程卡片"
+    style="width:100%;padding:12px;
+    box-sizing:border-box;margin-bottom:12px;">
+
+  <button id="createTestCard" disabled>
+    新增並儲存測試卡片
+  </button>
+
+  <button id="loadTestCards" disabled
+    style="background:#2563eb;margin-top:10px;">
+    讀取已儲存卡片
+  </button>
+
+  <p id="cardTestStatus">尚未操作</p>
+  <div id="testCardList"></div>
+</div>
+
+<script>
+(() => {
+  const nameInput =
+    document.getElementById("testCardName");
+
+  const status =
+    document.getElementById("cardTestStatus");
+
+  const list =
+    document.getElementById("testCardList");
+
+  const createButton =
+    document.getElementById("createTestCard");
+
+  const loadButton =
+    document.getElementById("loadTestCards");
+
+  const prefix = "【資料庫測試】";
+  let busy = false;
+
+  function makeTestContent(name) {
+    return {
+      type: "bubble",
+      body: {
+        type: "box",
+        layout: "vertical",
+        contents: [
+          {
+            type: "text",
+            text: name,
+            weight: "bold",
+            wrap: true
+          },
+          {
+            type: "text",
+            text: "萬新旅行社資料庫測試",
+            wrap: true
+          }
+        ]
+      }
+    };
+  }
+
+  function setBusy(value) {
+    busy = value;
+
+    document.querySelectorAll(
+      "#createTestCard, #loadTestCards, #testCardList button"
+    ).forEach(button => {
+      button.disabled = value;
+    });
+  }
+
+  async function loadCards() {
+    const user = await databaseRequest("getUser");
+    const cards = await databaseRequest("readCards");
+
+    list.replaceChildren();
+
+    const testCards = cards.filter(card =>
+      typeof card.name === "string" &&
+      card.name.startsWith(prefix)
+    );
+
+    for (const card of testCards) {
+      const item = document.createElement("div");
+
+      item.style.cssText =
+        "border:1px solid #ddd;padding:15px;" +
+        "border-radius:10px;margin-top:12px;";
+
+      const title = document.createElement("h3");
+      title.textContent = card.name;
+      item.appendChild(title);
+
+      const info = document.createElement("p");
+      info.style.overflowWrap = "anywhere";
+      info.textContent =
+        "卡片ID：" + card.id +
+        "\n修改時間：" + card.updatedAt;
+      item.appendChild(info);
+
+      if (["管理員", "編輯者"].includes(user.role)) {
+        const editButton =
+          document.createElement("button");
+
+        editButton.textContent = "修改名稱";
+        editButton.style.background = "#64748b";
+
+        editButton.addEventListener("click", () => {
+          if (busy) return;
+
+          const newName = prompt(
+            "請輸入新的測試卡片名稱",
+            card.name.slice(prefix.length)
+          );
+
+          if (!newName || !newName.trim()) return;
+
+          runTest(async () => {
+            const name = prefix + newName.trim();
+
+            await databaseRequest("saveCard", {
+              data: {
+                id: card.id,
+                name: name,
+                content: makeTestContent(name),
+                updatedAt: card.updatedAt
+              }
+            });
+
+            await loadCards();
+            status.textContent = "卡片修改成功";
+          });
+        });
+
+        item.appendChild(editButton);
+      }
+
+      if (user.role === "管理員") {
+        const deleteButton =
+          document.createElement("button");
+
+        deleteButton.textContent = "刪除測試卡片";
+        deleteButton.style.background = "#dc2626";
+        deleteButton.style.marginTop = "8px";
+
+        deleteButton.addEventListener("click", () => {
+          if (busy) return;
+
+          if (!confirm("確定刪除此測試卡片？")) {
+            return;
+          }
+
+          runTest(async () => {
+            await databaseRequest("deleteCard", {
+              cardId: card.id
+            });
+
+            await loadCards();
+            status.textContent = "卡片刪除成功";
+          });
+        });
+
+        item.appendChild(deleteButton);
+      }
+
+      list.appendChild(item);
+    }
+
+    status.textContent =
+      "資料讀取成功，共 " + cards.length +
+      " 張卡片，其中測試卡片 " +
+      testCards.length + " 張";
+  }
+
+  async function runTest(task) {
+    if (busy) return;
+
+    setBusy(true);
+    status.textContent = "正在處理...";
+
+    try {
+      await task();
+    } catch (error) {
+      status.textContent =
+        "操作失敗：" + error.message;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  createButton.addEventListener("click", () => {
+    const inputName = nameInput.value.trim();
+
+    if (!inputName) {
+      status.textContent = "請輸入卡片名稱";
+      return;
+    }
+
+    runTest(async () => {
+      const name = prefix + inputName;
+
+      await databaseRequest("saveCard", {
+        data: {
+          name: name,
+          content: makeTestContent(name)
+        }
+      });
+
+      await loadCards();
+      status.textContent = "卡片新增及儲存成功";
+    });
+  });
+
+  loadButton.addEventListener("click", () => {
+    runTest(loadCards);
+  });
+
+  liff.ready.then(() => {
+    createButton.disabled = false;
+    loadButton.disabled = false;
+  });
+})();
+</script>
+
 </body>
 </html>
